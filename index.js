@@ -1719,8 +1719,18 @@ async function getLeavesFromSupabase(department = 'ALL') {
             const realDept = (userDeptFound && VALID_DEPTS.includes(userDeptFound.toUpperCase()))
                 ? userDeptFound.toUpperCase()
                 : deptFromName(leaveName);
-            // กรองเฉพาะเมื่อมั่นใจว่าเป็นแผนกจริง "อื่น" — เดาแผนกไม่ได้เลย → ไม่ drop (กันคนหยุดหาย)
-            if (department !== 'ALL' && realDept && VALID_DEPTS.includes(realDept) && realDept !== department.toUpperCase()) return;
+            // ห้องแผนกเฉพาะ → แสดงเฉพาะคนที่ยืนยันได้ว่าอยู่แผนกนี้ (เดาแผนกไม่ได้ = ไม่แสดง กันชื่อแผนกอื่นหลุดมา)
+            if (department !== 'ALL') {
+                const wantDept = normDept(department);
+                // ชื่อซ้ำหลายแผนก (เช่น KIN มีทั้ง AMOL/ODOL) → ถ้ามีในแผนกนี้ด้วยถือว่าใช่
+                const inWantDept = Object.keys(staffData).some(d => normDept(d) === wantDept &&
+                    ['morning', 'noon', 'night'].some(sh => Object.values(staffData[d][sh] || {}).some(e =>
+                        isSamePerson(String(typeof e === 'object' ? e.name : e).trim().toUpperCase(), cleanLeaveName))));
+                if (!inWantDept && normDept(realDept) !== wantDept) {
+                    console.log(`[Leaves] ข้าม ${leaveName} (แผนก=${realDept || 'ไม่ทราบ'}) ไม่ใช่ ${wantDept}`);
+                    return;
+                }
+            }
             const rawAction = activeLeaves[leaveName].toUpperCase().trim();
             let leaveType = "วันหยุด";
             if (rawAction === 'KL' || rawAction.includes('KL')) leaveType = "ลากิจ";
