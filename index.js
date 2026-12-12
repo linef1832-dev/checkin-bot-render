@@ -436,12 +436,25 @@ function deptFromName(name) {
 }
 // หาแผนกที่เชื่อถือได้: tag (แผนก+ระดับ: AM/AMQL/OD/ODQL) > เดาจากชื่อ K36 > เดาจาก Discord nickname
 // ⚠️ department ใน K36 ไม่ใช่แผนก — เป็นประเภทงาน: ONLINE/TEMP (ต้องเช็คชื่อ) / ONSITE (ไม่ต้องเช็คชื่อ)
+// แปลงค่าช่องเดียวเป็นแผนก (เฉพาะค่าที่ตรงเป๊ะ กันเดามั่ว)
+function deptFromValue(v) {
+    const t = (typeof v === 'string' ? v : '').toUpperCase().trim();
+    if (['AM', 'AMOL', 'AMQL'].includes(t)) return 'AMOL';
+    if (['OD', 'ODOL', 'ODQL'].includes(t)) return 'ODOL';
+    return null;
+}
+const _deptColLogged = new Set();
 function resolveDept(u, discordNick) {
-    for (const c of [u.tag, u.department]) {
-        const t = (c || '').toUpperCase().trim();
-        if (['AM', 'AMOL', 'AMQL'].includes(t)) return 'AMOL';
-        if (['OD', 'ODOL', 'ODQL'].includes(t)) return 'ODOL';
+    // 1) K36 เป็นหลัก: ไล่ทุกช่องของแถว users (ป้าย AM/OD ในหน้า K36 อยู่คนละช่องกับ tag/แผนก)
+    const cols = ['tag', 'department', ...Object.keys(u).filter(k => k !== 'tag' && k !== 'department')];
+    for (const k of cols) {
+        const d = deptFromValue(u[k]);
+        if (d) {
+            if (!_deptColLogged.has(k)) { _deptColLogged.add(k); console.log(`[SyncStaff] พบแผนกจาก K36 ช่อง "${k}"`); }
+            return d;
+        }
     }
+    // 2) K36 ไม่มีข้อมูลแผนก → เดาจากชื่อ / Discord nickname
     return deptFromName(u.username) || deptFromName(discordNick) || 'AMOL';
 }
 
@@ -474,7 +487,7 @@ async function runStaffSync() {
         for (let from = 0; ; from += PAGE) {
             const { data: page, error: fetchErr } = await supabaseLeave
                 .from('users')
-                .select('username, discord_id, telegram_id, tag, department, allowed_shift')
+                .select('*') // ทุกช่อง — resolveDept ต้องหาป้ายแผนก AM/OD ที่อยู่ช่องอื่นนอกจาก tag/department
                 .not('discord_id', 'is', null)
                 .range(from, from + PAGE - 1);
             if (fetchErr) return { success: false, message: '❌ ดึงข้อมูลจาก K36 ไม่ได้: ' + fetchErr.message };
@@ -503,7 +516,8 @@ async function runStaffSync() {
         const shiftMap = { 'กะเช้า': 'morning', 'กะกลาง': 'noon', 'กะดึก': 'night' };
 
         // 🏗️ ONSITE = คนหน้างาน ไม่ต้องเช็คชื่อ → ไม่เอาเข้า staff_list (ONLINE/TEMP ต้องเช็คชื่อตามปกติ)
-        const isOnsite = (u) => (u.department || '').toUpperCase().trim() === 'ONSITE';
+        // หน้า K36 โชว์ ONLINE/ONSITE ในช่อง TAG → เช็คทั้ง tag และ department
+        const isOnsite = (u) => [u.tag, u.department].some(v => String(v || '').toUpperCase().trim() === 'ONSITE');
         const onsiteIds = users.filter(u => u.discord_id && isOnsite(u)).map(u => String(u.discord_id));
 
         const staffRows = users
