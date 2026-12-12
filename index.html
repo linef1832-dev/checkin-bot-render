@@ -675,7 +675,7 @@
                     body: JSON.stringify({ pin })
                 });
                 const json = await res.json();
-                result.innerHTML = `<span style="color:${json.success ? '#43b581' : '#f04747'}">${json.message}</span>`;
+                result.innerHTML = `<span style="white-space:pre-line;color:${json.success ? '#43b581' : '#f04747'}">${json.message}</span>`;
                 if (json.success) loadStaff();
             } catch(e) {
                 result.innerHTML = '<span style="color:#f04747">❌ เชื่อมต่อ server ไม่ได้</span>';

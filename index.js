@@ -444,17 +444,20 @@ function deptFromValue(v) {
     return null;
 }
 const _deptColLogged = new Set();
+let _deptSrc = {}; // สถิติว่าแผนกมาจากไหน (รีเซ็ตทุกรอบ sync) — โชว์บนหน้าเว็บให้ตรวจได้
 function resolveDept(u, discordNick) {
     // 1) K36 เป็นหลัก: ไล่ทุกช่องของแถว users (ป้าย AM/OD ในหน้า K36 อยู่คนละช่องกับ tag/แผนก)
     const cols = ['tag', 'department', ...Object.keys(u).filter(k => k !== 'tag' && k !== 'department')];
     for (const k of cols) {
         const d = deptFromValue(u[k]);
         if (d) {
+            _deptSrc['K36:' + k] = (_deptSrc['K36:' + k] || 0) + 1;
             if (!_deptColLogged.has(k)) { _deptColLogged.add(k); console.log(`[SyncStaff] พบแผนกจาก K36 ช่อง "${k}"`); }
             return d;
         }
     }
     // 2) K36 ไม่มีข้อมูลแผนก → เดาจากชื่อ / Discord nickname
+    _deptSrc['ชื่อ/Discord'] = (_deptSrc['ชื่อ/Discord'] || 0) + 1;
     return deptFromName(u.username) || deptFromName(discordNick) || 'AMOL';
 }
 
@@ -514,6 +517,7 @@ async function runStaffSync() {
         }
 
         const shiftMap = { 'กะเช้า': 'morning', 'กะกลาง': 'noon', 'กะดึก': 'night' };
+        _deptSrc = {};
 
         // 🏗️ ONSITE = คนหน้างาน ไม่ต้องเช็คชื่อ → ไม่เอาเข้า staff_list (ONLINE/TEMP ต้องเช็คชื่อตามปกติ)
         // หน้า K36 โชว์ ONLINE/ONSITE ในช่อง TAG → เช็คทั้ง tag และ department
@@ -613,7 +617,9 @@ async function runStaffSync() {
             success: true,
             message: `✅ Sync สำเร็จ! อัปเดต ${upsertRows.length} คน (ใหม่ ${newCount})` +
                 `${removedCount ? ` — ลบคนไม่มีใน K36 (ลาออก) ${removedCount} คน` : ''}` +
-                `${fixedCount ? ` — ซ่อมแผนก ${fixedCount} คน` : ''}\n📊 แผนก: ${deptStr}\n(Discord nickname โหลด ${Object.keys(nickById).length} คน)`,
+                `${fixedCount ? ` — ซ่อมแผนก ${fixedCount} คน` : ''}\n📊 แผนก: ${deptStr}\n(Discord nickname โหลด ${Object.keys(nickById).length} คน)` +
+                `\n🔎 แผนกมาจาก: ${Object.entries(_deptSrc).map(([k, n]) => `${k}=${n}`).join(' · ') || '-'}` +
+                `\n🧾 ช่องใน K36: ${Object.keys(users[0] || {}).join(', ')}`,
             deptStr
         };
     } catch (e) {
